@@ -1,0 +1,596 @@
+<h2 class="sr-only">Interactive audit management preview with three dashboard views: All Facilities (manager), Facility-specific (manager), and Audit Executive with grouped vendor queues and overdue analysis.</h2>
+
+<style>
+.hdr{background:#0F172A;padding:0 14px;height:46px;display:flex;align-items:center;justify-content:space-between;border-radius:var(--border-radius-md) var(--border-radius-md) 0 0;flex-wrap:wrap;gap:6px;}
+.hdr-t{color:#fff;font-size:13px;font-weight:500;}
+.hdr-b{background:#1E3A5F;color:#93C5FD;font-size:10px;font-weight:500;padding:2px 7px;border-radius:4px;margin-left:8px;}
+.hdr-r{display:flex;align-items:center;gap:6px;flex-wrap:wrap;}
+.sel{background:#1E293B;color:#E2E8F0;border:0.5px solid #334155;border-radius:5px;padding:4px 22px 4px 8px;font-size:11px;font-weight:500;cursor:pointer;appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 24 24' fill='none' stroke='%2394A3B8' stroke-width='2'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 6px center;}
+.rbtn{border-radius:5px;padding:4px 10px;font-size:11px;font-weight:500;cursor:pointer;border:0.5px solid #334155;background:transparent;color:#94A3B8;}
+.rbtn.active{background:#2563EB;color:#fff;border-color:#2563EB;}
+.subbar{background:var(--color-background-primary);border-bottom:0.5px solid var(--color-border-tertiary);padding:8px 14px;display:flex;align-items:center;gap:6px;font-size:12px;}
+.content{padding:14px;background:var(--color-background-tertiary);}
+.sec{font-size:10px;font-weight:500;color:var(--color-text-secondary);letter-spacing:.08em;text-transform:uppercase;margin:14px 0 10px;}
+.sec:first-child{margin-top:0;}
+.card{background:var(--color-background-primary);border-radius:var(--border-radius-lg);border:0.5px solid var(--color-border-tertiary);padding:12px 14px;overflow:hidden;}
+.ct{font-size:10px;font-weight:500;color:var(--color-text-secondary);letter-spacing:.08em;text-transform:uppercase;margin-bottom:10px;}
+.stat{border-radius:var(--border-radius-md);padding:10px 12px;}
+.sv{font-size:22px;font-weight:500;line-height:1;}
+.sl{font-size:10px;font-weight:500;color:var(--color-text-secondary);letter-spacing:.06em;text-transform:uppercase;margin-top:4px;}
+.tag{display:inline-block;font-size:10px;font-weight:500;padding:2px 7px;border-radius:4px;}
+table{width:100%;border-collapse:collapse;font-size:12px;}
+th{text-align:left;padding:6px 8px;font-size:10px;font-weight:500;color:var(--color-text-secondary);letter-spacing:.06em;text-transform:uppercase;border-bottom:0.5px solid var(--color-border-tertiary);background:var(--color-background-secondary);}
+td{padding:7px 8px;border-bottom:0.5px solid var(--color-border-tertiary);color:var(--color-text-primary);}
+.li{display:flex;align-items:center;gap:5px;font-size:11px;color:var(--color-text-secondary);}
+.ls{width:9px;height:9px;border-radius:2px;flex-shrink:0;}
+.pbar-bg{height:6px;border-radius:3px;background:var(--color-background-secondary);overflow:hidden;}
+.pbar{height:6px;border-radius:3px;}
+.dot{width:6px;height:6px;border-radius:50%;flex-shrink:0;}
+.chev{display:inline-block;transition:transform .15s;font-size:10px;color:var(--color-text-secondary);margin-right:6px;}
+.chev.open{transform:rotate(90deg);}
+.vgroup{cursor:pointer;}
+.vgroup:hover{background:var(--color-background-secondary);}
+.subrow{background:var(--color-background-secondary);}
+.subrow td{font-size:11px;padding-left:24px;color:var(--color-text-secondary);}
+.app-wrap{border:0.5px solid var(--color-border-tertiary);border-radius:var(--border-radius-lg);overflow:hidden;}
+</style>
+
+<div class="app-wrap">
+  <div id="app"></div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<script>
+const VC=["#7F77DD","#1D9E75","#888780","#D85A30","#378ADD","#BA7517"];
+const VT=["Aggregator","Co-Processor","Other","Pre-Processor","Recycler","TSDF"];
+const MONTHS=["Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec","Jan","Feb","Mar"];
+const FACS=["All Facilities","Hyderabad","Bangalore","Pune"];
+const FYS=["FY 2024-25","FY 2023-24","FY 2022-23"];
+
+let state={facility:"All Facilities",fy:"FY 2024-25",role:"manager",execFac:"Hyderabad",expanded:{}};
+let charts={};
+
+function destroy(){Object.values(charts).forEach(c=>{try{c.destroy();}catch(e){}});charts={};}
+
+const allData={
+  cards:{scheduled:142,inProgress:67,inReview:38,rejected:14,completed:289,expired:22,overdue:18,total:572},
+  vendors:[84,63,47,91,58,72],
+  trend:{
+    sched:[12,18,22,15,28,31,25,19,23,27,34,20],
+    comp: [8,14,18,12,22,27,21,16,19,23,30,17],
+    over: [1, 2, 3, 4, 2, 3, 4, 5, 3, 2, 4, 3]
+  },
+  facOverdue:{Hyderabad:{audits:198,overdue:9,rate:4.5},Bangalore:{audits:154,overdue:4,rate:2.6},Pune:{audits:112,overdue:5,rate:4.5}},
+  vtOverdue:[
+    {t:"TSDF",tot:72,over:7,rate:9.7},
+    {t:"Other",tot:47,over:4,rate:8.5},
+    {t:"Aggregator",tot:84,over:4,rate:4.8},
+    {t:"Recycler",tot:58,over:2,rate:3.4},
+    {t:"Pre-Processor",tot:91,over:1,rate:1.1},
+    {t:"Co-Processor",tot:63,over:0,rate:0.0}
+  ]
+};
+
+const facData={
+  Hyderabad:{
+    cards:{scheduled:48,inProgress:23,inReview:14,rejected:5,completed:97,expired:11},
+    vt:[{t:"Aggregator",tot:28,comp:20},{t:"Co-Processor",tot:22,comp:18},{t:"Other",tot:15,comp:10},{t:"Pre-Processor",tot:31,comp:27},{t:"Recycler",tot:18,comp:14},{t:"TSDF",tot:24,comp:20}],
+    top:[{n:"GreenPack Pvt Ltd",cfg:"Annual Safety Audit",score:87,st:"Completed",cat:"Aggregator"},{n:"EcoRecycle Solutions",cfg:"Q3 Compliance",score:92,st:"Completed",cat:"Recycler"},{n:"WasteWise Corp",cfg:"Bi-Annual Review",score:74,st:"In Review",cat:"TSDF"},{n:"CleanCycle Ltd",cfg:"Annual Safety Audit",score:81,st:"Completed",cat:"Co-Processor"},{n:"TechReclaim Inc",cfg:"Quarterly Inspection",score:68,st:"In Progress",cat:"Pre-Processor"}],
+    upcoming:[{v:"GreenPack Pvt Ltd",d:"18 May 2025"},{v:"SafeDispose Ltd",d:"22 May 2025"},{v:"EcoWaste Solutions",d:"01 Jun 2025"},{v:"NovaCycle Pvt Ltd",d:"07 Jun 2025"}],
+    overdue:[{v:"BioHazard Mgmt Co",d:"02 May 2025"},{v:"ToxiClear Systems",d:"05 May 2025"},{v:"WasteNet India",d:"08 May 2025"}],
+    aud:[{n:"Ravi Kumar",p:94},{n:"Priya Sharma",p:87},{n:"Amit Patel",p:82},{n:"Sunita Rao",p:76},{n:"Deepak Nair",p:71}]
+  },
+  Bangalore:{
+    cards:{scheduled:52,inProgress:28,inReview:16,rejected:6,completed:108,expired:9},
+    vt:[{t:"Aggregator",tot:32,comp:26},{t:"Co-Processor",tot:27,comp:22},{t:"Other",tot:19,comp:13},{t:"Pre-Processor",tot:38,comp:31},{t:"Recycler",tot:24,comp:19},{t:"TSDF",tot:28,comp:23}],
+    top:[{n:"TechWaste Blr",cfg:"Annual Safety Audit",score:91,st:"Completed",cat:"Recycler"},{n:"DigitalReclaim",cfg:"Semi-Annual Check",score:78,st:"In Review",cat:"Co-Processor"},{n:"GreenLogistics",cfg:"Q4 Compliance",score:85,st:"Completed",cat:"Aggregator"},{n:"SafeCycle Blr",cfg:"Annual Safety Audit",score:73,st:"In Progress",cat:"TSDF"},{n:"EcoBridge Pvt",cfg:"Quarterly Inspection",score:89,st:"Completed",cat:"Pre-Processor"}],
+    upcoming:[{v:"DigitalReclaim",d:"20 May 2025"},{v:"TechWaste Blr",d:"28 May 2025"},{v:"NexusCycle",d:"03 Jun 2025"}],
+    overdue:[{v:"OldWaste Mgmt",d:"01 May 2025"},{v:"ClearPath Env",d:"06 May 2025"}],
+    aud:[{n:"Kavitha M",p:96},{n:"Suresh B",p:89},{n:"Meena K",p:84},{n:"Raj Krishnan",p:79},{n:"Anita Reddy",p:72}]
+  },
+  Pune:{
+    cards:{scheduled:42,inProgress:16,inReview:8,rejected:3,completed:84,expired:2},
+    vt:[{t:"Aggregator",tot:24,comp:19},{t:"Co-Processor",tot:18,comp:15},{t:"Other",tot:13,comp:9},{t:"Pre-Processor",tot:27,comp:22},{t:"Recycler",tot:16,comp:12},{t:"TSDF",tot:20,comp:17}],
+    top:[{n:"PuneCycle Ltd",cfg:"Annual Safety Audit",score:88,st:"Completed",cat:"TSDF"},{n:"WestWaste Pvt",cfg:"Q2 Compliance",score:76,st:"In Progress",cat:"Aggregator"},{n:"SynTech Env",cfg:"Bi-Annual Review",score:93,st:"Completed",cat:"Pre-Processor"},{n:"CleanPath Pune",cfg:"Annual Safety Audit",score:69,st:"In Review",cat:"Recycler"},{n:"EcoPune Solutions",cfg:"Quarterly Inspection",score:82,st:"Completed",cat:"Co-Processor"}],
+    upcoming:[{v:"PuneCycle Ltd",d:"19 May 2025"},{v:"SynTech Env",d:"26 May 2025"},{v:"WestWaste Pvt",d:"04 Jun 2025"}],
+    overdue:[{v:"MidWaste Corp",d:"04 May 2025"},{v:"OldPath Env",d:"09 May 2025"},{v:"ToxiBase Ltd",d:"11 May 2025"}],
+    aud:[{n:"Vijay Patil",p:91},{n:"Neha Joshi",p:85},{n:"Rahul Desai",p:78},{n:"Pooja Kulk",p:73},{n:"Anil More",p:65}]
+  }
+};
+
+// EXECUTIVE: vendor-grouped audit queue and upcoming. Each vendor can have multiple configs.
+const execData={
+  Hyderabad:{
+    cards:{upcoming:8,expired:3,assigned:14,active:6,inReview:4},
+    comp:{done:34,total:42},
+    // Audit queue grouped by vendor with multiple configs each
+    queue:[
+      {v:"GreenPack Pvt Ltd",cat:"Aggregator",configs:[
+        {cfg:"Annual Safety Audit",start:"01 May",end:"20 May 2025",st:"In Progress"},
+        {cfg:"Q4 Compliance Check",start:"10 May",end:"20 May 2025",st:"In Progress"},
+        {cfg:"Hazmat Handling Review",start:"15 May",end:"25 May 2025",st:"Scheduled"}
+      ]},
+      {v:"WasteWise Corp",cat:"TSDF",configs:[
+        {cfg:"Bi-Annual Review",start:"05 May",end:"22 May 2025",st:"Scheduled"},
+        {cfg:"Environmental Impact",start:"05 May",end:"22 May 2025",st:"Scheduled"}
+      ]},
+      {v:"TechReclaim Inc",cat:"Pre-Processor",configs:[
+        {cfg:"Quarterly Inspection",start:"08 May",end:"25 May 2025",st:"In Progress"},
+        {cfg:"Equipment Certification",start:"12 May",end:"25 May 2025",st:"In Progress"},
+        {cfg:"Worker Safety Audit",start:"15 May",end:"28 May 2025",st:"Scheduled"},
+        {cfg:"Documentation Review",start:"18 May",end:"28 May 2025",st:"Scheduled"},
+        {cfg:"Storage Compliance",start:"20 May",end:"30 May 2025",st:"Scheduled"}
+      ]},
+      {v:"SafeDispose Ltd",cat:"TSDF",configs:[
+        {cfg:"Annual Safety Audit",start:"10 May",end:"28 May 2025",st:"Scheduled"}
+      ]},
+      {v:"NovaCycle Pvt",cat:"Recycler",configs:[
+        {cfg:"Q4 Compliance",start:"15 May",end:"01 Jun 2025",st:"Scheduled"},
+        {cfg:"Material Tracking",start:"18 May",end:"01 Jun 2025",st:"Scheduled"}
+      ]}
+    ],
+    // Upcoming grouped by vendor with config count and earliest due
+    upcoming:[
+      {v:"GreenPack Pvt Ltd",cat:"Aggregator",configs:3,nextDue:"20 May",days:7},
+      {v:"WasteWise Corp",cat:"TSDF",configs:2,nextDue:"22 May",days:9},
+      {v:"TechReclaim Inc",cat:"Pre-Processor",configs:5,nextDue:"25 May",days:12},
+      {v:"SafeDispose Ltd",cat:"TSDF",configs:1,nextDue:"28 May",days:15},
+      {v:"NovaCycle Pvt",cat:"Recycler",configs:2,nextDue:"01 Jun",days:19},
+      {v:"EcoRecycle Solutions",cat:"Recycler",configs:2,nextDue:"13 Jun",days:31}
+    ]
+  },
+  Bangalore:{
+    cards:{upcoming:11,expired:2,assigned:18,active:9,inReview:5},
+    comp:{done:38,total:47},
+    queue:[
+      {v:"TechWaste Blr",cat:"Recycler",configs:[
+        {cfg:"Annual Safety Audit",start:"03 May",end:"21 May 2025",st:"In Progress"},
+        {cfg:"E-waste Handling",start:"08 May",end:"21 May 2025",st:"In Progress"}
+      ]},
+      {v:"DigitalReclaim",cat:"Co-Processor",configs:[
+        {cfg:"Semi-Annual Check",start:"07 May",end:"24 May 2025",st:"Scheduled"},
+        {cfg:"Data Destruction Audit",start:"07 May",end:"24 May 2025",st:"Scheduled"},
+        {cfg:"Chain of Custody",start:"10 May",end:"24 May 2025",st:"Scheduled"}
+      ]},
+      {v:"SafeCycle Blr",cat:"TSDF",configs:[
+        {cfg:"Annual Safety Audit",start:"10 May",end:"27 May 2025",st:"In Progress"},
+        {cfg:"Treatment Process Review",start:"12 May",end:"27 May 2025",st:"In Progress"}
+      ]},
+      {v:"GreenLogistics",cat:"Aggregator",configs:[
+        {cfg:"Q4 Compliance",start:"13 May",end:"30 May 2025",st:"Scheduled"}
+      ]}
+    ],
+    upcoming:[
+      {v:"TechWaste Blr",cat:"Recycler",configs:2,nextDue:"21 May",days:8},
+      {v:"DigitalReclaim",cat:"Co-Processor",configs:3,nextDue:"24 May",days:11},
+      {v:"SafeCycle Blr",cat:"TSDF",configs:2,nextDue:"27 May",days:14},
+      {v:"GreenLogistics",cat:"Aggregator",configs:1,nextDue:"30 May",days:17},
+      {v:"NexusCycle",cat:"Pre-Processor",configs:2,nextDue:"03 Jun",days:21}
+    ]
+  },
+  Pune:{
+    cards:{upcoming:6,expired:1,assigned:11,active:4,inReview:3},
+    comp:{done:29,total:36},
+    queue:[
+      {v:"PuneCycle Ltd",cat:"TSDF",configs:[
+        {cfg:"Annual Safety Audit",start:"01 May",end:"19 May 2025",st:"In Progress"},
+        {cfg:"Disposal Records Audit",start:"05 May",end:"19 May 2025",st:"In Progress"}
+      ]},
+      {v:"WestWaste Pvt",cat:"Aggregator",configs:[
+        {cfg:"Q2 Compliance",start:"05 May",end:"23 May 2025",st:"Scheduled"}
+      ]},
+      {v:"CleanPath Pune",cat:"Recycler",configs:[
+        {cfg:"Annual Safety Audit",start:"08 May",end:"26 May 2025",st:"In Progress"},
+        {cfg:"Material Recovery Rate",start:"10 May",end:"26 May 2025",st:"In Progress"},
+        {cfg:"Quality Control Review",start:"12 May",end:"28 May 2025",st:"Scheduled"}
+      ]}
+    ],
+    upcoming:[
+      {v:"PuneCycle Ltd",cat:"TSDF",configs:2,nextDue:"19 May",days:6},
+      {v:"WestWaste Pvt",cat:"Aggregator",configs:1,nextDue:"23 May",days:10},
+      {v:"CleanPath Pune",cat:"Recycler",configs:3,nextDue:"26 May",days:13},
+      {v:"SynTech Env",cat:"Pre-Processor",configs:2,nextDue:"04 Jun",days:22},
+      {v:"EcoPune Solutions",cat:"Co-Processor",configs:1,nextDue:"12 Jun",days:30}
+    ]
+  }
+};
+
+function stColor(s){
+  const m={Completed:["#085041","#E1F5EE"],"In Progress":["#0C447C","#E6F1FB"],"In Review":["#854F0B","#FAEEDA"],Scheduled:["#444441","#F1EFE8"],Rejected:["#791F1F","#FCEBEB"],Expired:["#712B13","#FAECE7"]};
+  return m[s]||["#444441","#F1EFE8"];
+}
+function tag(s){const[c,bg]=stColor(s);return`<span class="tag" style="color:${c};background:${bg}">${s}</span>`;}
+function scoreColor(v){return v>=85?"#085041":v>=70?"#854F0B":"#791F1F";}
+function catTag(c){return`<span class="tag" style="color:#3C3489;background:#EEEDFE">${c}</span>`;}
+
+function renderAllFacilities(){
+  const d=allData;
+  const statsConf=[
+    {l:"Scheduled",v:d.cards.scheduled,c:"#0C447C",bg:"#E6F1FB"},
+    {l:"In Progress",v:d.cards.inProgress,c:"#085041",bg:"#E1F5EE"},
+    {l:"In Review",v:d.cards.inReview,c:"#854F0B",bg:"#FAEEDA"},
+    {l:"Rejected",v:d.cards.rejected,c:"#791F1F",bg:"#FCEBEB"},
+    {l:"Completed",v:d.cards.completed,c:"#085041",bg:"#E1F5EE"},
+    {l:"Expired",v:d.cards.expired,c:"#712B13",bg:"#FAECE7"},
+    {l:"Overdue",v:d.cards.overdue,c:"#791F1F",bg:"#FCEBEB"},
+    {l:"Total",v:d.cards.total,c:"#3C3489",bg:"#EEEDFE"}
+  ];
+  const statHtml=statsConf.map(s=>`
+    <div class="stat" style="background:${s.bg}">
+      <div class="sv" style="color:${s.c}">${s.v}</div>
+      <div class="sl">${s.l}</div>
+    </div>`).join("");
+
+  const vendorLegend=VT.map((v,i)=>`<span class="li"><span class="ls" style="background:${VC[i]}"></span>${v} (${d.vendors[i]})</span>`).join("");
+
+  // Facility overdue ranking - sorted by rate desc
+  const facRanked=Object.entries(d.facOverdue).map(([k,v])=>({fac:k,...v})).sort((a,b)=>b.rate-a.rate);
+  const maxRate=Math.max(...facRanked.map(f=>f.rate));
+  const facRows=facRanked.map((f,i)=>{
+    const w=Math.round(f.rate/maxRate*100);
+    const isWorst=i===0;
+    return`<div style="margin-bottom:11px">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
+        <span style="font-size:11px;font-weight:500;color:var(--color-text-primary)">
+          ${isWorst?'<i class="ti ti-alert-triangle" style="font-size:12px;color:#A32D2D;vertical-align:-1px;margin-right:4px" aria-hidden="true"></i>':''}${f.fac}
+        </span>
+        <span style="font-size:11px;color:var(--color-text-secondary)">${f.overdue}/${f.audits} &middot; <span style="font-weight:500;color:${isWorst?'#A32D2D':'#854F0B'}">${f.rate}%</span></span>
+      </div>
+      <div class="pbar-bg"><div class="pbar" style="width:${w}%;background:${isWorst?'#A32D2D':'#BA7517'}"></div></div>
+    </div>`;
+  }).join("");
+
+  // Vendor type overdue
+  const vtRanked=d.vtOverdue.slice().sort((a,b)=>b.rate-a.rate);
+  const maxVT=Math.max(...vtRanked.map(v=>v.rate))||1;
+  const vtRows=vtRanked.map((v,i)=>{
+    const w=Math.round(v.rate/maxVT*100);
+    const isWorst=i===0;
+    const color=isWorst?'#A32D2D':v.rate>=5?'#BA7517':'#888780';
+    return`<div style="margin-bottom:9px">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:3px">
+        <span style="font-size:11px;font-weight:500;color:var(--color-text-primary)">
+          ${isWorst?'<i class="ti ti-alert-triangle" style="font-size:12px;color:#A32D2D;vertical-align:-1px;margin-right:4px" aria-hidden="true"></i>':''}${v.t}
+        </span>
+        <span style="font-size:11px;color:var(--color-text-secondary)">${v.over}/${v.tot} &middot; <span style="font-weight:500;color:${color}">${v.rate}%</span></span>
+      </div>
+      <div class="pbar-bg"><div class="pbar" style="width:${Math.max(w,2)}%;background:${color}"></div></div>
+    </div>`;
+  }).join("");
+
+  return`
+    <div class="sec">Audit status overview &middot; ${state.fy}</div>
+    <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px">${statHtml}</div>
+
+    <div style="display:grid;grid-template-columns:1fr 1.6fr;gap:10px;margin-top:12px">
+      <div class="card">
+        <div class="ct">Vendor type distribution</div>
+        <div style="display:flex;flex-wrap:wrap;gap:5px 10px;margin-bottom:8px">${vendorLegend}</div>
+        <div style="position:relative;height:160px"><canvas id="cVendor" role="img" aria-label="Doughnut chart of vendor types">Vendors across 6 types.</canvas></div>
+        <div style="text-align:center;margin-top:4px;font-size:11px;color:var(--color-text-secondary)">Total: ${d.vendors.reduce((a,b)=>a+b,0)} vendors</div>
+      </div>
+      <div class="card">
+        <div class="ct">Audit trend &middot; scheduled, completed, overdue</div>
+        <div style="display:flex;gap:14px;margin-bottom:8px">
+          <span class="li"><span class="ls" style="background:#378ADD"></span>Scheduled</span>
+          <span class="li"><span class="ls" style="background:#1D9E75;outline:2px dashed #1D9E75;outline-offset:-1px"></span>Completed</span>
+          <span class="li"><span class="ls" style="background:#A32D2D"></span>Overdue</span>
+        </div>
+        <div style="position:relative;height:200px"><canvas id="cTrend" role="img" aria-label="Line chart of scheduled, completed and overdue audits monthly">Scheduled, completed and overdue audits per month.</canvas></div>
+      </div>
+    </div>
+
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px">
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+          <div class="ct" style="margin-bottom:0">Facility overdue rate &middot; ranked</div>
+          <span class="tag" style="color:#791F1F;background:#FCEBEB">${facRanked.reduce((a,b)=>a+b.overdue,0)} overdue</span>
+        </div>
+        ${facRows}
+        <div style="margin-top:10px;padding:8px 10px;background:#FCEBEB;border-radius:var(--border-radius-md);font-size:11px;color:#791F1F">
+          <i class="ti ti-info-circle" style="font-size:13px;vertical-align:-2px;margin-right:4px" aria-hidden="true"></i>
+          ${facRanked[0].fac} has the highest overdue rate &mdash; prioritise auditor reassignment here.
+        </div>
+      </div>
+
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+          <div class="ct" style="margin-bottom:0">Overdue rate by vendor type</div>
+          <span class="tag" style="color:#791F1F;background:#FCEBEB">${vtRanked.reduce((a,b)=>a+b.over,0)} overdue</span>
+        </div>
+        ${vtRows}
+        <div style="margin-top:8px;padding:8px 10px;background:#FCEBEB;border-radius:var(--border-radius-md);font-size:11px;color:#791F1F">
+          <i class="ti ti-info-circle" style="font-size:13px;vertical-align:-2px;margin-right:4px" aria-hidden="true"></i>
+          ${vtRanked[0].t} vendors are slipping most &mdash; review audit cadence for this category.
+        </div>
+      </div>
+    </div>`;
+}
+
+function renderFacility(fac){
+  const d=facData[fac];
+  const statsConf=[
+    {l:"Scheduled",v:d.cards.scheduled,c:"#0C447C",bg:"#E6F1FB"},
+    {l:"In Progress",v:d.cards.inProgress,c:"#085041",bg:"#E1F5EE"},
+    {l:"In Review",v:d.cards.inReview,c:"#854F0B",bg:"#FAEEDA"},
+    {l:"Rejected",v:d.cards.rejected,c:"#791F1F",bg:"#FCEBEB"},
+    {l:"Completed",v:d.cards.completed,c:"#085041",bg:"#E1F5EE"},
+    {l:"Expired",v:d.cards.expired,c:"#712B13",bg:"#FAECE7"}
+  ];
+  const statHtml=statsConf.map(s=>`
+    <div class="stat" style="background:${s.bg}">
+      <div class="sv" style="color:${s.c}">${s.v}</div>
+      <div class="sl">${s.l}</div>
+    </div>`).join("");
+
+  const vtRows=d.vt.map((r,i)=>{
+    const p=Math.round(r.comp/r.tot*100);
+    const[tc,tbg]=p>=80?["#085041","#E1F5EE"]:p>=60?["#854F0B","#FAEEDA"]:["#791F1F","#FCEBEB"];
+    return`<tr><td><div style="display:flex;align-items:center;gap:7px"><span style="width:7px;height:7px;border-radius:2px;background:${VC[i]}"></span>${r.t}</div></td>
+      <td style="text-align:center;font-weight:500">${r.tot}</td>
+      <td style="text-align:center">${r.comp}</td>
+      <td style="text-align:right"><span class="tag" style="color:${tc};background:${tbg}">${p}%</span></td></tr>`;
+  }).join("");
+
+  const top5Rows=d.top.map(v=>`<tr>
+    <td style="font-weight:500;font-size:11px">${v.n}</td>
+    <td style="color:var(--color-text-secondary);font-size:11px">${v.cfg}</td>
+    <td style="text-align:center;font-weight:500;color:${scoreColor(v.score)}">${v.score}</td>
+    <td>${tag(v.st)}</td>
+    <td style="color:var(--color-text-secondary);font-size:11px">${v.cat}</td></tr>`).join("");
+
+  const upRows=d.upcoming.map(u=>`<tr>
+    <td><div style="display:flex;align-items:center;gap:5px"><span class="dot" style="background:#378ADD"></span><span style="font-size:11px;font-weight:500">${u.v}</span></div></td>
+    <td style="text-align:right;font-size:10px;color:var(--color-text-secondary)">${u.d}</td></tr>`).join("");
+
+  const ovRows=d.overdue.map(o=>`<tr>
+    <td><div style="display:flex;align-items:center;gap:5px"><span class="dot" style="background:#A32D2D"></span><span style="font-size:11px;font-weight:500">${o.v}</span></div></td>
+    <td style="text-align:right;font-size:10px;color:#A32D2D;font-weight:500">${o.d}</td></tr>`).join("");
+
+  return`
+    <div class="sec">${fac} &middot; audit status &middot; ${state.fy}</div>
+    <div style="display:grid;grid-template-columns:repeat(6,1fr);gap:8px">${statHtml}</div>
+
+    <div style="display:grid;grid-template-columns:1fr 1.5fr;gap:10px;margin-top:12px">
+      <div class="card">
+        <div class="ct">Vendor type summary</div>
+        <table><thead><tr><th>Type</th><th style="text-align:center">Total</th><th style="text-align:center">Done</th><th style="text-align:right">Rate</th></tr></thead>
+        <tbody>${vtRows}</tbody></table>
+      </div>
+      <div class="card">
+        <div class="ct">Top 5 vendors</div>
+        <div style="overflow-x:auto">
+        <table style="table-layout:fixed;width:100%">
+          <thead><tr><th style="width:26%">Vendor</th><th style="width:28%">Config</th><th style="width:10%;text-align:center">Score</th><th style="width:18%">Status</th><th style="width:18%">Category</th></tr></thead>
+          <tbody>${top5Rows}</tbody></table></div>
+      </div>
+    </div>
+
+    <div style="display:grid;grid-template-columns:1fr 1fr 1.3fr;gap:10px;margin-top:10px">
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+          <div class="ct" style="margin-bottom:0">Upcoming audits</div>
+          <span class="tag" style="color:#0C447C;background:#E6F1FB">${d.upcoming.length} due</span>
+        </div>
+        <table><thead><tr><th>Vendor</th><th style="text-align:right">Date</th></tr></thead>
+        <tbody>${upRows}</tbody></table>
+      </div>
+      <div class="card" style="border-left:3px solid #A32D2D;border-radius:0">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+          <div class="ct" style="margin-bottom:0">Overdue audits</div>
+          <span class="tag" style="color:#791F1F;background:#FCEBEB">${d.overdue.length} overdue</span>
+        </div>
+        <table><thead><tr><th>Vendor</th><th style="text-align:right">Due date</th></tr></thead>
+        <tbody>${ovRows}</tbody></table>
+      </div>
+      <div class="card">
+        <div class="ct">Auditor productivity (top 5)</div>
+        <div style="position:relative;height:175px"><canvas id="cAud" role="img" aria-label="Bar chart of auditor completion percentages">Top 5 auditor completion rates.</canvas></div>
+      </div>
+    </div>`;
+}
+
+function renderExec(fac){
+  const d=execData[fac];
+  const pct=Math.round(d.comp.done/d.comp.total*100);
+  const rem=d.comp.total-d.comp.done;
+
+  const statsConf=[
+    {l:"Upcoming",v:d.cards.upcoming,c:"#0C447C",bg:"#E6F1FB"},
+    {l:"Expired",v:d.cards.expired,c:"#712B13",bg:"#FAECE7"},
+    {l:"My Assigned",v:d.cards.assigned,c:"#3C3489",bg:"#EEEDFE"},
+    {l:"Active",v:d.cards.active,c:"#085041",bg:"#E1F5EE"},
+    {l:"In Review",v:d.cards.inReview,c:"#854F0B",bg:"#FAEEDA"}
+  ];
+  const statHtml=statsConf.map(s=>`
+    <div class="stat" style="background:${s.bg}">
+      <div class="sv" style="color:${s.c}">${s.v}</div>
+      <div class="sl">${s.l}</div>
+    </div>`).join("");
+
+  // Vendor-grouped audit queue with expandable rows
+  const totalConfigs=d.queue.reduce((a,b)=>a+b.configs.length,0);
+  const qRows=d.queue.map((v,idx)=>{
+    const key=`${fac}-q-${idx}`;
+    const isOpen=state.expanded[key];
+    const cfgCount=v.configs.length;
+    const earliest=v.configs.reduce((a,b)=>new Date(a.end)<new Date(b.end)?a:b).end;
+    const statusCounts={};
+    v.configs.forEach(c=>{statusCounts[c.st]=(statusCounts[c.st]||0)+1;});
+    const statusSummary=Object.entries(statusCounts).map(([s,n])=>`<span class="tag" style="color:${stColor(s)[0]};background:${stColor(s)[1]};margin-right:3px">${n} ${s}</span>`).join("");
+
+    let html=`<tr class="vgroup" onclick="toggleRow('${key}')">
+      <td style="font-weight:500;font-size:12px">
+        <span class="chev ${isOpen?'open':''}">&#9656;</span>${v.v}
+      </td>
+      <td>${catTag(v.cat)}</td>
+      <td style="text-align:center;font-size:11px">
+        <span class="tag" style="color:#3C3489;background:#EEEDFE;font-weight:500">${cfgCount} ${cfgCount===1?'config':'configs'}</span>
+      </td>
+      <td style="text-align:center;font-size:11px;color:var(--color-text-secondary)">${earliest}</td>
+      <td style="font-size:11px">${statusSummary}</td>
+    </tr>`;
+    if(isOpen){
+      html+=v.configs.map(c=>`<tr class="subrow">
+        <td colspan="2" style="padding-left:32px">
+          <i class="ti ti-corner-down-right" style="font-size:11px;color:var(--color-text-tertiary);margin-right:6px" aria-hidden="true"></i>
+          ${c.cfg}
+        </td>
+        <td style="text-align:center;font-size:10px;color:var(--color-text-tertiary)">${c.start}</td>
+        <td style="text-align:center;font-size:11px">${c.end}</td>
+        <td>${tag(c.st)}</td>
+      </tr>`).join("");
+    }
+    return html;
+  }).join("");
+
+  // Upcoming grouped by vendor - one card per vendor showing config count
+  const upCards=d.upcoming.map((u,idx)=>{
+    const col=u.days<=10?"#A32D2D":u.days<=20?"#BA7517":"#378ADD";
+    const bg=u.days<=10?"#FCEBEB":u.days<=20?"#FAEEDA":"#E6F1FB";
+    const tc=u.days<=10?"#791F1F":u.days<=20?"#854F0B":"#0C447C";
+    return`<div style="background:${bg};border-radius:var(--border-radius-md);padding:10px;border-left:3px solid ${col};border-radius:0 var(--border-radius-md) var(--border-radius-md) 0">
+      <div style="display:flex;justify-content:space-between;align-items:start;gap:6px;margin-bottom:6px">
+        <div style="font-size:12px;font-weight:500;color:${tc};line-height:1.3;flex:1">${u.v}</div>
+        <span class="tag" style="color:${tc};background:rgba(255,255,255,.6);flex-shrink:0">${u.configs} ${u.configs===1?'audit':'audits'}</span>
+      </div>
+      <div style="font-size:10px;color:var(--color-text-secondary);margin-bottom:4px">${u.cat}</div>
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <span style="font-size:10px;color:var(--color-text-secondary)">Earliest: ${u.nextDue}</span>
+        <span style="font-size:11px;font-weight:500;color:${col}">${u.days}d left</span>
+      </div>
+    </div>`;
+  }).join("");
+
+  return`
+    <div class="sec">My audit overview &middot; ${fac} &middot; ${state.fy}</div>
+    <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:8px">${statHtml}</div>
+
+    <div style="display:grid;grid-template-columns:220px 1fr;gap:10px;margin-top:12px">
+      <div class="card" style="display:flex;flex-direction:column;align-items:center">
+        <div class="ct" style="align-self:flex-start">My completion rate</div>
+        <div style="position:relative;height:140px;width:140px">
+          <canvas id="cComp" role="img" aria-label="Doughnut showing ${pct} percent completion">${pct}% completion.</canvas>
+          <div style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);text-align:center">
+            <div style="font-size:22px;font-weight:500;color:#085041;line-height:1">${pct}%</div>
+            <div style="font-size:10px;color:var(--color-text-secondary)">done</div>
+          </div>
+        </div>
+        <div style="display:flex;justify-content:space-around;width:100%;margin-top:10px;padding-top:10px;border-top:0.5px solid var(--color-border-tertiary)">
+          <div style="text-align:center"><div style="font-size:16px;font-weight:500;color:#085041">${d.comp.done}</div><div style="font-size:10px;color:var(--color-text-secondary)">Done</div></div>
+          <div style="text-align:center"><div style="font-size:16px;font-weight:500;color:var(--color-text-secondary)">${rem}</div><div style="font-size:10px;color:var(--color-text-secondary)">Pending</div></div>
+          <div style="text-align:center"><div style="font-size:16px;font-weight:500;color:#0C447C">${d.comp.total}</div><div style="font-size:10px;color:var(--color-text-secondary)">Total</div></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+          <div class="ct" style="margin-bottom:0">Audit queue &middot; grouped by vendor</div>
+          <div style="display:flex;gap:6px;align-items:center">
+            <span class="tag" style="color:#3C3489;background:#EEEDFE">${d.queue.length} vendors</span>
+            <span class="tag" style="color:#0C447C;background:#E6F1FB">${totalConfigs} audit forms</span>
+          </div>
+        </div>
+        <div style="font-size:10px;color:var(--color-text-secondary);margin-bottom:8px">
+          <i class="ti ti-info-circle" style="font-size:12px;vertical-align:-2px;margin-right:3px" aria-hidden="true"></i>
+          Click a vendor row to expand its audit config forms
+        </div>
+        <div style="overflow-x:auto">
+        <table style="table-layout:fixed;width:100%">
+          <thead><tr>
+            <th style="width:28%">Vendor</th>
+            <th style="width:16%">Category</th>
+            <th style="width:14%;text-align:center">Forms</th>
+            <th style="width:16%;text-align:center">Earliest end</th>
+            <th style="width:26%">Status mix</th>
+          </tr></thead>
+          <tbody>${qRows}</tbody></table></div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:10px">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:6px">
+        <div class="ct" style="margin-bottom:0">Upcoming audits &middot; grouped by vendor</div>
+        <div style="display:flex;gap:10px">
+          <span class="li"><span class="ls" style="background:#A32D2D"></span>&le;10d urgent</span>
+          <span class="li"><span class="ls" style="background:#BA7517"></span>11-20d</span>
+          <span class="li"><span class="ls" style="background:#378ADD"></span>&gt;20d</span>
+        </div>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:12px">${upCards}</div>
+      <div style="position:relative;height:170px"><canvas id="cDays" role="img" aria-label="Bar chart of upcoming audits by days remaining per vendor">Days remaining for each vendor's earliest audit.</canvas></div>
+    </div>`;
+}
+
+function initCharts(){
+  destroy();
+  const f=state.facility;
+  if(state.role==="manager"){
+    if(f==="All Facilities"){
+      const d=allData;
+      charts.vendor=new Chart(document.getElementById("cVendor"),{type:"doughnut",data:{labels:VT,datasets:[{data:d.vendors,backgroundColor:VC,borderWidth:2,borderColor:"#fff"}]},options:{responsive:true,maintainAspectRatio:false,cutout:"62%",plugins:{legend:{display:false}}}});
+      charts.trend=new Chart(document.getElementById("cTrend"),{type:"line",data:{labels:MONTHS,datasets:[
+        {label:"Scheduled",data:d.trend.sched,borderColor:"#378ADD",backgroundColor:"rgba(55,138,221,.08)",fill:true,tension:.4,pointRadius:2,borderWidth:2,borderDash:[]},
+        {label:"Completed",data:d.trend.comp,borderColor:"#1D9E75",backgroundColor:"rgba(29,158,117,.08)",fill:true,tension:.4,pointRadius:2,borderWidth:2,borderDash:[5,3]},
+        {label:"Overdue",data:d.trend.over,borderColor:"#A32D2D",backgroundColor:"rgba(163,45,45,.05)",fill:false,tension:.4,pointRadius:3,pointStyle:"rectRot",borderWidth:2.5}
+      ]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false},tooltip:{mode:"index",intersect:false}},scales:{x:{grid:{color:"#F8FAFC"},ticks:{font:{size:10},color:"#94A3B8",autoSkip:false,maxRotation:0}},y:{grid:{color:"#F8FAFC"},ticks:{font:{size:10},color:"#94A3B8",stepSize:5},beginAtZero:true}}}});
+    } else {
+      const d=facData[f];
+      charts.aud=new Chart(document.getElementById("cAud"),{type:"bar",data:{labels:d.aud.map(a=>a.n),datasets:[{label:"Completion %",data:d.aud.map(a=>a.p),backgroundColor:["#378ADD","#1D9E75","#7F77DD","#BA7517","#D85A30"],borderRadius:4,borderSkipped:false}]},options:{indexAxis:"y",responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{min:0,max:100,grid:{color:"#F8FAFC"},ticks:{font:{size:10},color:"#94A3B8",callback:v=>`${v}%`}},y:{grid:{display:false},ticks:{font:{size:11},color:"#0F172A"}}}}});
+    }
+  } else {
+    const d=execData[state.execFac];
+    charts.comp=new Chart(document.getElementById("cComp"),{type:"doughnut",data:{labels:["Completed","Pending"],datasets:[{data:[d.comp.done,d.comp.total-d.comp.done],backgroundColor:["#1D9E75","#E2E8F0"],borderWidth:2,borderColor:"#fff"}]},options:{responsive:true,maintainAspectRatio:false,cutout:"70%",plugins:{legend:{display:false}}}});
+    charts.days=new Chart(document.getElementById("cDays"),{type:"bar",data:{labels:d.upcoming.map(u=>u.v),datasets:[{label:"Days",data:d.upcoming.map(u=>u.days),backgroundColor:d.upcoming.map(u=>u.days<=10?"#A32D2D":u.days<=20?"#BA7517":"#378ADD"),borderRadius:4,borderSkipped:false}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false},tooltip:{callbacks:{label:(ctx)=>{const u=d.upcoming[ctx.dataIndex];return `${ctx.parsed.y} days &middot; ${u.configs} audit forms`;}}}},scales:{x:{grid:{display:false},ticks:{font:{size:10},color:"#94A3B8",maxRotation:30}},y:{grid:{color:"#F8FAFC"},ticks:{font:{size:10},color:"#94A3B8"},beginAtZero:true,title:{display:true,text:"Days until earliest due",font:{size:10},color:"#94A3B8"}}}}});
+  }
+}
+
+function render(){
+  const f=state.facility;
+  const ef=state.execFac;
+  const titleText=state.role==="executive"?`Audit Executive Dashboard &mdash; ${ef}`:(f==="All Facilities"?"All Facilities Dashboard":`${f} Dashboard`);
+  const facOptions=FACS.map(x=>`<option value="${x}"${f===x?" selected":""}>${x}</option>`).join("");
+  const execFacOptions=["Hyderabad","Bangalore","Pune"].map(x=>`<option value="${x}"${ef===x?" selected":""}>${x}</option>`).join("");
+  const fyOptions=FYS.map(x=>`<option value="${x}"${state.fy===x?" selected":""}>${x}</option>`).join("");
+
+  let content="";
+  if(state.role==="manager"){
+    content=f==="All Facilities"?renderAllFacilities():renderFacility(f);
+  } else {
+    content=renderExec(ef);
+  }
+
+  document.getElementById("app").innerHTML=`
+    <div class="hdr">
+      <div style="display:flex;align-items:center">
+        <span class="hdr-t">Audit Management</span>
+        <span class="hdr-b">DASHBOARD</span>
+      </div>
+      <div class="hdr-r">
+        <button class="rbtn ${state.role==="manager"?"active":""}" onclick="setRole('manager')">Manager</button>
+        <button class="rbtn ${state.role==="executive"?"active":""}" onclick="setRole('executive')">Executive</button>
+        <div style="width:1px;height:18px;background:#334155"></div>
+        ${state.role==="manager"
+          ?`<select class="sel" onchange="setFac(this.value)">${facOptions}</select>`
+          :`<select class="sel" onchange="setExecFac(this.value)">${execFacOptions}</select>`}
+        <select class="sel" onchange="setFY(this.value)">${fyOptions}</select>
+      </div>
+    </div>
+    <div class="subbar">
+      <span style="font-size:12px;font-weight:500;color:var(--color-text-primary)">${titleText}</span>
+      <span style="font-size:11px;color:var(--color-text-tertiary)">&middot;</span>
+      <span style="font-size:11px;color:var(--color-text-secondary)">${state.fy}</span>
+      ${state.role==="executive"?`<span style="margin-left:auto;font-size:10px;background:#EEEDFE;color:#3C3489;padding:2px 9px;border-radius:4px;font-weight:500">EXECUTIVE</span>`:""}
+    </div>
+    <div class="content">${content}</div>`;
+  setTimeout(initCharts,30);
+}
+
+window.setFac=v=>{state.facility=v;state.expanded={};render();};
+window.setExecFac=v=>{state.execFac=v;state.expanded={};render();};
+window.setFY=v=>{state.fy=v;render();};
+window.setRole=v=>{state.role=v;state.expanded={};render();};
+window.toggleRow=k=>{state.expanded[k]=!state.expanded[k];render();};
+
+render();
+</script>
